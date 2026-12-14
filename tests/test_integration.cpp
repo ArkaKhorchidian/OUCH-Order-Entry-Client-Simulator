@@ -252,3 +252,32 @@ TEST(SimServerStandalone, EndOfSessionClosesClients) {
     ASSERT_FALSE(rec.msgs.empty());
     EXPECT_EQ(std::get<SystemEvent>(rec.msgs.back().second).event_code, event_code::EndOfDay);
 }
+
+TEST(SimServerStandalone, OrdersSentJustBeforeDisconnectAreProcessed) {
+    // A client that sends orders and a Logout and closes its socket straight
+    // away: the server reads the data and the EOF in the same poll iteration
+    // and must still process every packet that arrived before the close.
+    SimServer server(sim_config());
+    ASSERT_TRUE(server.start());
+    int fd = net::tcp_connect("127.0.0.1", server.port(), 1'000);
+    ASSERT_GE(fd, 0);
+
+    std::vector<std::uint8_t> out;
+    soupbin::append_login_request(out, {"ALICE", "pw1", "", 1});
+    ASSERT_TRUE(net::flush(fd, out));
+    for (int i = 0; i < 5; ++i) server.poll_once(10);  // login + Start of Day
+
+    for (int i = 0; i < 5; ++i) {
+        EnterOrder o = limit(side::Buy, 1, 1.0 + i);
+        o.user_ref_num = static_cast<UserRefNum>(i + 1);
+        std::uint8_t buf[kMaxMessageSize];
+        const std::size_t n = encode(o, buf, sizeof buf);
+        soupbin::append_packet(out, soupbin::packet::UnsequencedData, {buf, n});
+    }
+    soupbin::append_packet(out, soupbin::packet::LogoutRequest);
+    ASSERT_TRUE(net::flush(fd, out));
+    net::close_fd(fd);
+
+    for (int i = 0; i < 5; ++i) server.poll_once(10);
+    EXPECT_EQ(server.core().stats().orders_accepted, 5u);
+}
