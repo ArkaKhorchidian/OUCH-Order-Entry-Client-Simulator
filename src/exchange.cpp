@@ -267,6 +267,8 @@ void ExchangeCore::on_replace(Account& a, const ReplaceOrder& m, Timestamp now) 
     if (m.quantity == 0 || m.quantity > cfg_.max_order_qty) return reject(reject_reason::InvalidQuantity);
     if (m.price == 0 || m.price > cfg_.max_price) return reject(reject_reason::InvalidPrice);
     if (m.time_in_force != tif::Day && m.time_in_force != tif::IOC) return reject(reject_reason::Other);
+    if (m.display != display::Visible && m.display != display::Hidden && m.display != display::Attributable)
+        return reject(reject_reason::InvalidDisplay);
 
     Order& o = *it->second;
     // Quantity is the new number of open shares (executed shares excluded).

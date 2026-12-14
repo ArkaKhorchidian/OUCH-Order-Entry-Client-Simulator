@@ -191,6 +191,16 @@ TEST(Exchange, ReplaceThatCrossesTrades) {
     EXPECT_TRUE(x.asks("AAPL").empty());
 }
 
+TEST(Exchange, ReplaceWithInvalidDisplayIsRejected) {
+    ExchangeCore x;
+    x.handle("A", order(1, side::Buy, 100, 10.0), T);
+    x.handle("A", ReplaceOrder{1, 2, 100, to_price(10.0), tif::Day, 'Z', 'N', "A2", {}}, T);
+    EXPECT_EQ(as<Rejected>(journal_from(x, "A").back()).reason, reject_reason::InvalidDisplay);
+    // The original order is untouched.
+    ASSERT_EQ(x.bids("AAPL").size(), 1u);
+    EXPECT_EQ(x.bids("AAPL")[0].qty, 100u);
+}
+
 TEST(Exchange, ReplaceUnknownOrderIsRejected) {
     ExchangeCore x;
     x.handle("A", ReplaceOrder{7, 8, 100, to_price(10.0), tif::Day, display::Visible, 'N', "X", {}}, T);
