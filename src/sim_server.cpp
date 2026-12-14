@@ -130,16 +130,19 @@ void SimServer::on_packet(Conn& c, const soupbin::Packet& p) {
 }
 
 void SimServer::on_readable(Conn& c) {
+    bool closed = false;
     for (;;) {
         const long n = net::read_some(c.fd, scratch_);
-        if (n < 0) { close_conn(c); return; }
+        if (n < 0) { closed = true; break; }
         if (n == 0) break;
         c.last_recv = net::mono_ns();
         c.framer.feed(scratch_);
     }
+    // Process everything that arrived before EOF / reset: a client that sends
+    // orders and a Logout and then closes must still have them handled.
     soupbin::Packet p;
     while (!c.dead && c.framer.next(p)) on_packet(c, p);
-    if (c.framer.malformed()) close_conn(c);
+    if (!c.dead && (closed || c.framer.malformed())) close_conn(c);
     c.framer.compact();
 }
 
@@ -189,8 +192,10 @@ void SimServer::poll_once(int timeout_ms) {
     for (std::size_t i = 1; i < fds.size(); ++i) {
         Conn& c = *conns_[i - 1];
         if (c.dead) continue;
-        if (fds[i].revents & (POLLERR | POLLHUP | POLLNVAL)) { close_conn(c); continue; }
-        if (fds[i].revents & POLLIN) on_readable(c);
+        if (fds[i].revents & POLLNVAL) { close_conn(c); continue; }
+        // On POLLERR / POLLHUP, drain what was received first; on_readable
+        // closes the connection once the read reports the error / EOF.
+        if (fds[i].revents & (POLLIN | POLLERR | POLLHUP)) on_readable(c);
     }
 
     const net::Nanos now = net::mono_ns();
