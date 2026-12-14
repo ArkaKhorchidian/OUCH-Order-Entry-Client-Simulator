@@ -197,6 +197,21 @@ TEST(Exchange, ReplaceUnknownOrderIsRejected) {
     EXPECT_EQ(as<Rejected>(journal_from(x, "A").back()).reason, reject_reason::ReplaceNotAllowed);
 }
 
+TEST(Exchange, ReplaceToIocNeverRests) {
+    ExchangeCore x;
+    x.handle("A", order(1, side::Buy, 100, 10.0), T);
+    // Same price, smaller size: would keep priority, but IOC orders cannot rest.
+    x.handle("A", ReplaceOrder{1, 2, 80, to_price(10.0), tif::IOC, display::Visible, 'N', "A2", {}}, T);
+    const auto j = journal_from(x, "A");
+    ASSERT_EQ(j.size(), 3u);
+    EXPECT_EQ(as<OrderReplaced>(j[1]).user_ref_num, 2u);
+    const auto& cxl = as<OrderCanceled>(j[2]);
+    EXPECT_EQ(cxl.user_ref_num, 2u);
+    EXPECT_EQ(cxl.quantity, 80u);
+    EXPECT_EQ(cxl.reason, cancel_reason::ImmediateOrCancel);
+    EXPECT_TRUE(x.bids("AAPL").empty());
+}
+
 TEST(Exchange, ModifyReducesAndSwitchesSellType) {
     ExchangeCore x;
     x.handle("A", order(1, side::Sell, 100, 10.0), T);

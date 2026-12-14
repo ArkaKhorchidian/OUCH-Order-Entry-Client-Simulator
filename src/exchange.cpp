@@ -270,7 +270,11 @@ void ExchangeCore::on_replace(Account& a, const ReplaceOrder& m, Timestamp now) 
 
     Order& o = *it->second;
     // Quantity is the new number of open shares (executed shares excluded).
-    const bool keeps_priority = m.price == o.price && m.quantity <= o.leaves;
+    // An IOC order never rests, so a replace into IOC always goes back
+    // through matching (and has any remainder canceled) even if it would
+    // otherwise have kept its place in the queue.
+    const bool keeps_priority =
+        m.price == o.price && m.quantity <= o.leaves && m.time_in_force != tif::IOC;
     if (!keeps_priority) unrest(o);
 
     a.live.erase(it);
